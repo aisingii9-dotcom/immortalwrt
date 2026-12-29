@@ -1,0 +1,54 @@
+From: SR1010 batch1 <sr1010@localhost>
+Subject: [PATCH] uapi: restore linux/atmsvc.h removed in Linux 7.3
+
+Linux 7.3 removed include/uapi/linux/atmsvc.h while keeping
+atm.h/atmapi.h/atmioc.h. The linux-atm user-space package (a
+build dependency of ppp --with-atm) still includes it, so a clean
+build fails with "linux/atmsvc.h: No such file or directory".
+Restore the header as of Linux 6.12; it only defines the
+signaling-daemon message layout on top of the surviving headers.
+
+Signed-off-by: SR1010 batch1 <sr1010@localhost>
+---
+ include/uapi/linux/atmsvc.h | 35 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+ create mode 100644 include/uapi/linux/atmsvc.h
+
+--- /dev/null
++++ b/include/uapi/linux/atmsvc.h
+@@ -0,0 +1,35 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atmsvc.h - ATM signaling kernel-daemon interface definitions */
++
++#ifndef _LINUX_ATMSVC_H
++#define _LINUX_ATMSVC_H
++
++#include <linux/atmapi.h>
++#include <linux/atm.h>
++#include <linux/atmioc.h>
++
++#define ATMSIGD_CTRL _IO('a',ATMIOC_SPECIAL)
++
++enum atmsvc_msg_type { as_catch_null, as_bind, as_connect, as_accept, as_reject,
++		       as_listen, as_okay, as_error, as_indicate, as_close,
++		       as_itf_notify, as_modify, as_identify, as_terminate,
++		       as_addparty, as_dropparty };
++
++struct atmsvc_msg {
++	enum atmsvc_msg_type type;
++	atm_kptr_t vcc;
++	atm_kptr_t listen_vcc;
++	int reply;
++	struct sockaddr_atmpvc pvc;
++	struct sockaddr_atmsvc local;
++	struct atm_qos qos;
++	struct atm_sap sap;
++	unsigned int session;
++	struct sockaddr_atmsvc svc;
++} __ATM_API_ALIGN;
++
++#define SELECT_TOP_PCR(tp) ((tp).pcr ? (tp).pcr : \
++  (tp).max_pcr && (tp).max_pcr != ATM_MAX_PCR ? (tp).max_pcr : \
++  (tp).min_pcr ? (tp).min_pcr : ATM_MAX_PCR)
++
++#endif

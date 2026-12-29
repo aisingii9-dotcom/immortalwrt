@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# One-time tuning defaults (marker in /etc/config/system, preserved by
+# sysupgrade, so later user changes are not undone).
+
+[ "$(uci -q get system.@system[0].sr1010_tuning_v1)" = 1 ] && exit 0
+
+# CPUFreq: schedutil instead of the kernel's userspace default. The
+# cpufreq init script applies governor0 at boot; sr1010-tuning also
+# enforces it. Only set it if the user has not chosen a governor.
+if uci -q get cpufreq.cpufreq >/dev/null \
+	&& [ -z "$(uci -q get cpufreq.cpufreq.governor0)" ]; then
+	uci -q set cpufreq.cpufreq.governor0='schedutil'
+	uci -q commit cpufreq
+fi
+
+# zram swap: 192 MB of lz4-compressed swap on the 512 MB board. This
+# absorbs memory spikes from dae/LuCI/package installs instead of
+# OOM-killing services; lz4 keeps the CPU cost low on the A53 cores.
+# zram-swap reads these from the system section at boot (START=15).
+if [ -z "$(uci -q get system.@system[0].zram_size_mb)" ]; then
+	uci -q set system.@system[0].zram_size_mb='192'
+fi
+if [ -z "$(uci -q get system.@system[0].zram_comp_algo)" ]; then
+	uci -q set system.@system[0].zram_comp_algo='lz4'
+fi
+
+uci -q set system.@system[0].sr1010_tuning_v1='1'
+uci -q commit system
+exit 0

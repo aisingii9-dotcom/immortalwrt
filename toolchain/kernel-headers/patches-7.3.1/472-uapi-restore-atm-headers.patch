@@ -1,0 +1,347 @@
+From: SR1010 batch1 <sr1010@localhost>
+Subject: [PATCH] uapi: restore ATM headers removed in Linux 7.3
+
+Linux 7.3 removed the ATM user-space headers atm_tcp.h,
+atm_eni.h, atm_idt77105.h, atm_nicstar.h, atm_zatm.h, atmarp.h
+and atmclip.h (atmsvc.h was restored by the previous patch),
+while keeping atm.h/atmapi.h/atmioc.h/atmdev.h. The linux-atm
+package, built as a dependency of ppp --with-atm, includes them
+from its maint/debug/sigd tools, so a clean build fails with
+"linux/atm_tcp.h: No such file or directory" and would keep
+failing on each next header. Restore them as of Linux 6.12;
+they only define ioctl/message layouts on top of the surviving
+headers.
+
+Signed-off-by: SR1010 batch1 <sr1010@localhost>
+---
+ include/uapi/linux/atm_tcp.h | 62 +
+ include/uapi/linux/atm_eni.h | 24 +
+ include/uapi/linux/atm_idt77105.h | 29 +
+ include/uapi/linux/atm_nicstar.h | 54 +
+ include/uapi/linux/atm_zatm.h | 47 +
+ include/uapi/linux/atmarp.h | 42 +
+ include/uapi/linux/atmclip.h | 22 +
+ 7 files changed, 280 insertions(+)
+ create mode 100644 include/uapi/linux/atm_tcp.h
+ create mode 100644 include/uapi/linux/atm_eni.h
+ create mode 100644 include/uapi/linux/atm_idt77105.h
+ create mode 100644 include/uapi/linux/atm_nicstar.h
+ create mode 100644 include/uapi/linux/atm_zatm.h
+ create mode 100644 include/uapi/linux/atmarp.h
+ create mode 100644 include/uapi/linux/atmclip.h
+
+diff --git a/include/uapi/linux/atm_tcp.h b/include/uapi/linux/atm_tcp.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atm_tcp.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atm_tcp.h - Driver-specific declarations of the ATMTCP driver (for use by
++	       driver-specific utilities) */
++
++/* Written 1997-2000 by Werner Almesberger, EPFL LRC/ICA */
++
++
++#ifndef _UAPILINUX_ATM_TCP_H
++#define _UAPILINUX_ATM_TCP_H
++
++#include <linux/atmapi.h>
++#include <linux/atm.h>
++#include <linux/atmioc.h>
++#include <linux/types.h>
++
++
++/*
++ * All values in struct atmtcp_hdr are in network byte order
++ */
++
++struct atmtcp_hdr {
++	__u16	vpi;
++	__u16	vci;
++	__u32	length;		/* ... of data part */
++};
++
++/*
++ * All values in struct atmtcp_command are in host byte order
++ */
++
++#define ATMTCP_HDR_MAGIC	(~0)	/* this length indicates a command */
++#define ATMTCP_CTRL_OPEN	1	/* request/reply */
++#define ATMTCP_CTRL_CLOSE	2	/* request/reply */
++
++struct atmtcp_control {
++	struct atmtcp_hdr hdr;	/* must be first */
++	int type;		/* message type; both directions */
++	atm_kptr_t vcc;		/* both directions */
++	struct sockaddr_atmpvc addr; /* suggested value from kernel */
++	struct atm_qos	qos;	/* both directions */
++	int result;		/* to kernel only */
++} __ATM_API_ALIGN;
++
++/*
++ * Field usage:
++ * Messge type	dir.	hdr.v?i	type	addr	qos	vcc	result
++ * -----------  ----	------- ----	----	---	---	------
++ * OPEN		K->D	Y	Y	Y	Y	Y	0
++ * OPEN		D->K	-	Y	Y	Y	Y	Y
++ * CLOSE	K->D	-	-	Y	-	Y	0
++ * CLOSE	D->K	-	-	-	-	Y	Y
++ */
++
++#define SIOCSIFATMTCP	_IO('a',ATMIOC_ITF)	/* set ATMTCP mode */
++#define ATMTCP_CREATE	_IO('a',ATMIOC_ITF+14)	/* create persistent ATMTCP
++						   interface */
++#define ATMTCP_REMOVE	_IO('a',ATMIOC_ITF+15)	/* destroy persistent ATMTCP
++						   interface */
++
++
++
++#endif /* _UAPILINUX_ATM_TCP_H */
+diff --git a/include/uapi/linux/atm_eni.h b/include/uapi/linux/atm_eni.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atm_eni.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atm_eni.h - Driver-specific declarations of the ENI driver (for use by
++	       driver-specific utilities) */
++
++/* Written 1995-2000 by Werner Almesberger, EPFL LRC/ICA */
++
++
++#ifndef LINUX_ATM_ENI_H
++#define LINUX_ATM_ENI_H
++
++#include <linux/atmioc.h>
++
++
++struct eni_multipliers {
++	int tx,rx;	/* values are in percent and must be > 100 */
++};
++
++
++#define ENI_MEMDUMP     _IOW('a',ATMIOC_SARPRV,struct atmif_sioc)
++                                                /* printk memory map */
++#define ENI_SETMULT	_IOW('a',ATMIOC_SARPRV+7,struct atmif_sioc)
++						/* set buffer multipliers */
++
++#endif
+diff --git a/include/uapi/linux/atm_idt77105.h b/include/uapi/linux/atm_idt77105.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atm_idt77105.h
+@@ -0,0 +1,29 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atm_idt77105.h - Driver-specific declarations of the IDT77105 driver (for
++ * use by driver-specific utilities) */
++
++/* Written 1999 by Greg Banks <gnb@linuxfan.com>. Copied from atm_suni.h. */
++
++
++#ifndef LINUX_ATM_IDT77105_H
++#define LINUX_ATM_IDT77105_H
++
++#include <linux/types.h>
++#include <linux/atmioc.h>
++#include <linux/atmdev.h>
++
++/*
++ * Structure for IDT77105_GETSTAT and IDT77105_GETSTATZ ioctls.
++ * Pointed to by `arg' in atmif_sioc.
++ */
++struct idt77105_stats {
++        __u32 symbol_errors;  /* wire symbol errors */
++        __u32 tx_cells;       /* cells transmitted */
++        __u32 rx_cells;       /* cells received */
++        __u32 rx_hec_errors;  /* Header Error Check errors on receive */
++};
++
++#define IDT77105_GETSTAT	_IOW('a',ATMIOC_PHYPRV+2,struct atmif_sioc)	/* get stats */
++#define IDT77105_GETSTATZ	_IOW('a',ATMIOC_PHYPRV+3,struct atmif_sioc)	/* get stats and zero */
++
++#endif
+diff --git a/include/uapi/linux/atm_nicstar.h b/include/uapi/linux/atm_nicstar.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atm_nicstar.h
+@@ -0,0 +1,54 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/******************************************************************************
++ *
++ * atm_nicstar.h
++ *
++ * Driver-specific declarations for use by NICSTAR driver specific utils.
++ *
++ * Author: Rui Prior
++ *
++ * (C) INESC 1998
++ *
++ ******************************************************************************/
++
++
++#ifndef LINUX_ATM_NICSTAR_H
++#define LINUX_ATM_NICSTAR_H
++
++/* Note: non-kernel programs including this file must also include
++ * sys/types.h for struct timeval
++ */
++
++#include <linux/atmapi.h>
++#include <linux/atmioc.h>
++
++#define NS_GETPSTAT	_IOWR('a',ATMIOC_SARPRV+1,struct atmif_sioc)
++						/* get pool statistics */
++#define NS_SETBUFLEV	_IOW('a',ATMIOC_SARPRV+2,struct atmif_sioc)
++						/* set buffer level markers */
++#define NS_ADJBUFLEV	_IO('a',ATMIOC_SARPRV+3)
++						/* adjust buffer level */
++
++typedef struct buf_nr
++{
++   unsigned min;
++   unsigned init;
++   unsigned max;
++}buf_nr;
++
++
++typedef struct pool_levels
++{
++   int buftype;
++   int count;		/* (At least for now) only used in NS_GETPSTAT */
++   buf_nr level;
++} pool_levels;
++
++/* type must be one of the following: */
++#define NS_BUFTYPE_SMALL 1
++#define NS_BUFTYPE_LARGE 2
++#define NS_BUFTYPE_HUGE 3
++#define NS_BUFTYPE_IOVEC 4
++
++
++#endif /* LINUX_ATM_NICSTAR_H */
+diff --git a/include/uapi/linux/atm_zatm.h b/include/uapi/linux/atm_zatm.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atm_zatm.h
+@@ -0,0 +1,47 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atm_zatm.h - Driver-specific declarations of the ZATM driver (for use by
++		driver-specific utilities) */
++
++/* Written 1995-1999 by Werner Almesberger, EPFL LRC/ICA */
++
++
++#ifndef LINUX_ATM_ZATM_H
++#define LINUX_ATM_ZATM_H
++
++/*
++ * Note: non-kernel programs including this file must also include
++ * sys/types.h for struct timeval
++ */
++
++#include <linux/atmapi.h>
++#include <linux/atmioc.h>
++
++#define ZATM_GETPOOL	_IOW('a',ATMIOC_SARPRV+1,struct atmif_sioc)
++						/* get pool statistics */
++#define ZATM_GETPOOLZ	_IOW('a',ATMIOC_SARPRV+2,struct atmif_sioc)
++						/* get statistics and zero */
++#define ZATM_SETPOOL	_IOW('a',ATMIOC_SARPRV+3,struct atmif_sioc)
++						/* set pool parameters */
++
++struct zatm_pool_info {
++	int ref_count;			/* free buffer pool usage counters */
++	int low_water,high_water;	/* refill parameters */
++	int rqa_count,rqu_count;	/* queue condition counters */
++	int offset,next_off;		/* alignment optimizations: offset */
++	int next_cnt,next_thres;	/* repetition counter and threshold */
++};
++
++struct zatm_pool_req {
++	int pool_num;			/* pool number */
++	struct zatm_pool_info info;	/* actual information */
++};
++
++#define ZATM_OAM_POOL		0	/* free buffer pool for OAM cells */
++#define ZATM_AAL0_POOL		1	/* free buffer pool for AAL0 cells */
++#define ZATM_AAL5_POOL_BASE	2	/* first AAL5 free buffer pool */
++#define ZATM_LAST_POOL	ZATM_AAL5_POOL_BASE+10 /* max. 64 kB */
++
++#define ZATM_TIMER_HISTORY_SIZE	16	/* number of timer adjustments to
++					   record; must be 2^n */
++
++#endif
+diff --git a/include/uapi/linux/atmarp.h b/include/uapi/linux/atmarp.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atmarp.h
+@@ -0,0 +1,42 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atmarp.h - ATM ARP protocol and kernel-demon interface definitions */
++ 
++/* Written 1995-1999 by Werner Almesberger, EPFL LRC/ICA */
++ 
++
++#ifndef _LINUX_ATMARP_H
++#define _LINUX_ATMARP_H
++
++#include <linux/types.h>
++#include <linux/atmapi.h>
++#include <linux/atmioc.h>
++
++
++#define ATMARP_RETRY_DELAY 30		/* request next resolution or forget
++					   NAK after 30 sec - should go into
++					   atmclip.h */
++#define ATMARP_MAX_UNRES_PACKETS 5	/* queue that many packets while
++					   waiting for the resolver */
++
++
++#define ATMARPD_CTRL	_IO('a',ATMIOC_CLIP+1)	/* become atmarpd ctrl sock */
++#define ATMARP_MKIP	_IO('a',ATMIOC_CLIP+2)	/* attach socket to IP */
++#define ATMARP_SETENTRY	_IO('a',ATMIOC_CLIP+3)	/* fill or hide ARP entry */
++#define ATMARP_ENCAP	_IO('a',ATMIOC_CLIP+5)	/* change encapsulation */
++
++
++enum atmarp_ctrl_type {
++	act_invalid,		/* catch uninitialized structures */
++	act_need,		/* need address resolution */
++	act_up,			/* interface is coming up */
++	act_down,		/* interface is going down */
++	act_change		/* interface configuration has changed */
++};
++
++struct atmarp_ctrl {
++	enum atmarp_ctrl_type	type;	/* message type */
++	int			itf_num;/* interface number (if present) */
++	__be32			ip;	/* IP address (act_need only) */
++};
++
++#endif
+diff --git a/include/uapi/linux/atmclip.h b/include/uapi/linux/atmclip.h
+new file mode 100644
+--- /dev/null
++++ b/include/uapi/linux/atmclip.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/* atmclip.h - Classical IP over ATM */
++ 
++/* Written 1995-1998 by Werner Almesberger, EPFL LRC/ICA */
++ 
++
++#ifndef LINUX_ATMCLIP_H
++#define LINUX_ATMCLIP_H
++
++#include <linux/sockios.h>
++#include <linux/atmioc.h>
++
++
++#define RFC1483LLC_LEN	8		/* LLC+OUI+PID = 8 */
++#define RFC1626_MTU	9180		/* RFC1626 default MTU */
++
++#define CLIP_DEFAULT_IDLETIMER 1200	/* 20 minutes, see RFC1755 */
++#define CLIP_CHECK_INTERVAL	 10	/* check every ten seconds */
++
++#define	SIOCMKCLIP	_IO('a',ATMIOC_CLIP)	/* create IP interface */
++
++#endif

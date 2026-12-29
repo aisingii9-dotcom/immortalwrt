@@ -1,0 +1,45 @@
+#!/bin/sh
+# Keep LuCI (uhttpd) bound to the LAN address only.
+#
+# uhttpd has no "listen on interface" option, and its package default
+# binds 0.0.0.0:80 and [::]:80, relying on the firewall to keep the WAN
+# out. Binding the LAN address is defence in depth: even a firewall
+# mistake does not expose LuCI. This runs when the LAN comes up or its
+# address changes and rebinds uhttpd if the address moved.
+#
+# Only a plain "<ipv4>:80" listen list is managed. A customised port or
+# extra listen addresses are left alone, and the whole mechanism can be
+# switched off with: uci set sr1010-tuning.main.luci_lan_only=0
+
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifupdate ] || exit 0
+[ "$INTERFACE" = lan ] || exit 0
+[ "$(uci -q get sr1010-tuning.main.luci_lan_only)" = 0 ] && exit 0
+
+lan_ip="$(uci -q get network.lan.ipaddr)"
+lan_ip="${lan_ip%%/*}"
+[ -n "$lan_ip" ] || exit 0
+
+current="$(uci -q get uhttpd.main.listen_http)"
+[ "$current" = "$lan_ip:80" ] && exit 0
+
+case "$current" in
+	*:80)
+		# Single :80 entry (possibly the old LAN address or 0.0.0.0
+		# plus [::] handled by uci-defaults): rebind to the LAN IP.
+		case "$current" in
+			*" "*) exit 0 ;;
+		esac
+		;;
+	"0.0.0.0:80 [::]:80"|"[::]:80 0.0.0.0:80")
+		;;
+	*)
+		exit 0
+		;;
+esac
+
+uci -q delete uhttpd.main.listen_http
+uci -q add_list uhttpd.main.listen_http="$lan_ip:80"
+uci -q commit uhttpd
+logger -t sr1010-luci-lan "uhttpd rebound to $lan_ip:80 (LAN only)"
+/etc/init.d/uhttpd restart >/dev/null 2>&1 &
+exit 0

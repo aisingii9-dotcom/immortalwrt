@@ -1,0 +1,14 @@
+config sr1010-tuning 'main'
+	# Master switch for /etc/init.d/sr1010-tuning.
+	option enabled '1'
+	# Bind LuCI/uhttpd to the LAN address only (hotplug script).
+	option luci_lan_only '1'
+	# Split unpinned NIC IRQs across the two Cortex-A53 cores.
+	# IRQs the driver already pinned to one CPU are left alone.
+	option irq_balance '1'
+	# RPS/XPS software steering for locally terminated traffic
+	# (dae/proxy, LuCI, file sharing). Hardware-offloaded forwarding
+	# does not pass through this path.
+	option rps '1'
+	# CPUFreq governor applied at boot if the kernel offers it.
+	option governor 'schedutil'

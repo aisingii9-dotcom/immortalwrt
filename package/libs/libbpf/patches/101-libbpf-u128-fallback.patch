@@ -1,0 +1,37 @@
+From: SR1010 batch1 <sr1010@localhost>
+Subject: [PATCH] libbpf: define __u128 fallback for arm64 kernel headers
+
+libbpf.c includes linux/bpf_perf_event.h, which pulls in
+asm/ptrace.h. On arm64 with Linux 7.3 headers that header uses
+__u128, but linux/types.h only typedefs it when __SIZEOF_INT128__
+is defined, which is not visible in the OpenWrt toolchain header
+set: a clean build fails with "unknown type name '__u128'".
+
+headers_install strips the linux/types.h typedef (unifdef does
+not know __SIZEOF_INT128__), so define it before any includes in
+the identical aligned form; a duplicate typedef of the same type
+is valid if a future header set provides it.
+
+Signed-off-by: SR1010 batch1 <sr1010@localhost>
+---
+ src/libbpf.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+--- a/src/libbpf.c
++++ b/src/libbpf.c
+@@ -11,6 +11,15 @@
+ #ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
+ #endif
++#if defined(__aarch64__)
++/*
++ * asm/ptrace.h (via linux/bpf_perf_event.h) uses __u128, which
++ * linux/types.h only typedefs when __SIZEOF_INT128__ is defined.
++ * Provide it from the compiler extension when it is missing.
++ */
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
++#endif
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <stdarg.h>
