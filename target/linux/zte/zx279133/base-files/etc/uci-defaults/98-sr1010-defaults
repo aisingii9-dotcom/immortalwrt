@@ -7,11 +7,12 @@
 
 [ "$(uci -q get system.@system[0].sr1010_defaults)" = 1 ] && exit 0
 
-# Chinese interface, Beijing time, and the Argon theme.
+# Chinese interface, Beijing time, and the Design theme (Argon is
+# an optional package and may not be installed).
 uci -q set system.@system[0].timezone='CST-8'
 uci -q set system.@system[0].zonename='Asia/Shanghai'
 uci -q set luci.main.lang='zh_cn'
-uci -q set luci.main.mediaurlbase='/luci-static/argon'
+uci -q set luci.main.mediaurlbase='/luci-static/design'
 
 # Hardware flow offloading. fw4 resolves the bridge ports behind br-lan, checks
 # that the kernel accepts a hardware flowtable on them and otherwise falls back
@@ -20,7 +21,9 @@ uci -q set firewall.@defaults[0].flow_offloading='1'
 uci -q set firewall.@defaults[0].flow_offloading_hw='1'
 
 # The NIC has two hardware RX queues with their own IRQs, pinned to one CPU each
-# by the driver. Software packet steering on top of that is not wanted.
+# by the driver. netifd packet steering stays off; RPS/XPS for locally
+# terminated traffic is applied by /etc/init.d/sr1010-tuning instead, so
+# the two mechanisms do not fight over the same sysfs knobs.
 uci -q set network.@globals[0].packet_steering='0'
 
 uci -q set system.@system[0].sr1010_defaults='1'
