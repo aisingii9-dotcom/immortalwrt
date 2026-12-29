@@ -29,7 +29,7 @@ permissions:
 
 concurrency:
   group: build-sr1010-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true  # a newer push supersedes a queued/running build of the same branch
 
 jobs:
   build:
@@ -76,16 +76,21 @@ jobs:
           clang --print-targets | grep -w bpf
           llc --version | head -n 2
 
-      - name: Cache downloads and ccache
-        uses: actions/cache@v4
+      - name: Restore download cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            dl
-            .ccache
-          key: sr1010-${{ hashFiles('configs/zte_zx279133_sr1010_squashfs.config', 'feeds.conf.default') }}-${{ github.sha }}
+          path: dl
+          key: sr1010-dl-${{ hashFiles('configs/zte_zx279133_sr1010_squashfs.config', 'feeds.conf.default') }}
           restore-keys: |
-            sr1010-${{ hashFiles('configs/zte_zx279133_sr1010_squashfs.config', 'feeds.conf.default') }}-
-            sr1010-
+            sr1010-dl-
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: sr1010-ccache-${{ github.sha }}
+          restore-keys: |
+            sr1010-ccache-
 
       - name: Update and install feeds
         run: |
@@ -101,7 +106,19 @@ jobs:
           grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_dae=|^CONFIG_BPF_TOOLCHAIN' .config
 
       - name: Download sources
-        run: make download -j"$(nproc)" V=s 2>&1 | tail -n 50
+        run: |
+          set -o pipefail
+          make download -j"$(nproc)" V=s 2>&1 | tail -n 50
+
+      # Save caches even if the build later fails, so a retry does not
+      # start cold (the first CI run lost both caches that way).
+      - name: Save download cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: dl
+          key: sr1010-dl-${{ hashFiles('configs/zte_zx279133_sr1010_squashfs.config', 'feeds.conf.default') }}
 
       - name: Build firmware
         id: build
@@ -112,7 +129,16 @@ jobs:
       - name: Rebuild single-threaded verbose on failure
         if: failure() && steps.build.outcome == 'failure'
         run: |
+          set -o pipefail
           make -j1 V=s 2>&1 | tee -a build.log | tail -n 200
+
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: sr1010-ccache-${{ github.sha }}-${{ github.run_id }}
 
       - name: Collect artifacts
         if: always()
@@ -120,6 +146,9 @@ jobs:
           mkdir -p artifact/packages
           cp -v .config artifact/ 2>/dev/null || true
           cp -v build.log artifact/ 2>/dev/null || true
+          # Per-package logs: the only place a parallel-build failure
+          # (e.g. linux-atm in the first run) explains itself.
+          if [ -d logs ]; then cp -r logs artifact/package-logs; fi
           find bin/targets/zte/zx279133 -maxdepth 1 -type f \
             \( -name '*.bin' -o -name 'sha256sums' -o -name '*.manifest' \
                -o -name 'config.buildinfo' -o -name 'feeds.buildinfo' \
@@ -145,6 +174,7 @@ jobs:
           fi
 
       - name: Verify image exists
+        if: always()
         run: |
           ls artifact/*.bin
           test -s artifact/SHA256SUMS.txt
@@ -157,3 +187,5 @@ jobs:
           path: artifact/
           retention-days: 30
           if-no-files-found: warn
+          # .config is a hidden file; upload-artifact skips those by default.
+          include-hidden-files: true

@@ -1,0 +1,40 @@
+From: SR1010 batch1 <sr1010@localhost>
+Subject: [PATCH] arm64: uapi: define __u128 fallback in asm/ptrace.h
+
+struct user_fpsimd_state and the pointer-authentication register
+structs use __u128, which linux/types.h only typedefs when
+__SIZEOF_INT128__ is defined. In the OpenWrt toolchain header set
+that macro is not visible to user-space packages (libbpf fails with
+"unknown type name '__u128'" on a clean build), so provide the
+typedef here under exactly the inverse condition: if
+__SIZEOF_INT128__ was defined, linux/types.h already provided
+__u128/__s128 and this block is skipped; otherwise define them from
+the compiler's __int128 extension, which aarch64 GCC supports.
+
+Signed-off-by: SR1010 batch1 <sr1010@localhost>
+---
+ arch/arm64/include/uapi/asm/ptrace.h | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+--- a/arch/arm64/include/uapi/asm/ptrace.h
++++ b/arch/arm64/include/uapi/asm/ptrace.h
+@@ -24,6 +24,16 @@
+ 
+ #include <linux/types.h>
+ 
++#ifndef __ASSEMBLER__
++#ifndef __SIZEOF_INT128__
++/*
++ * linux/types.h only typedefs __u128/__s128 when __SIZEOF_INT128__
++ * is defined; some user-space header sets do not expose it, but the
++ * register structs below need the types. aarch64 GCC always
++ * supports __int128.
++ */
++typedef unsigned __int128 __u128;
++typedef __signed__ __int128 __s128;
++#endif
++#endif
++
+ #include <asm/hwcap.h>
+ #include <asm/sve_context.h>
+ 
