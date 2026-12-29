@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Secure first-boot defaults for the ZTE SR1010, applied once. The marker
+# lives in /etc/config/system, which sysupgrade preserves, so choices the
+# user makes afterwards (re-enabling Mesh, auto-check, ...) survive later
+# firmware upgrades. A factory reset clears the marker and the secure
+# defaults apply again.
+
+[ "$(uci -q get system.@system[0].sr1010_security_v1)" = 1 ] && exit 0
+
+# ZTE Mesh controller: the feed package defaults to enabled=1 with a
+# well-known Wi-Fi profile pushed to child routers. A wired router must
+# not start enrolling children until the user turns it on in LuCI and
+# sets their own SSID/password.
+if uci -q get zte_mesh.main >/dev/null; then
+	uci -q set zte_mesh.main.enabled='0'
+	uci -q commit zte_mesh
+fi
+
+# Firmware update check: do not phone home to GitHub once a day by
+# default. The user can enable auto-check (or check manually) in
+# LuCI System > Firmware Update.
+if uci -q get fwupdate.main >/dev/null; then
+	uci -q set fwupdate.main.auto_check='0'
+	uci -q commit fwupdate
+fi
+
+# SSH only on the LAN interface (dropbear already defaults to this;
+# set it explicitly so it cannot drift with package defaults).
+if uci -q get dropbear.main >/dev/null; then
+	uci -q set dropbear.main.Interface='lan'
+	uci -q commit dropbear
+fi
+
+# LuCI/uhttpd: bind to the LAN address instead of 0.0.0.0/[::] when the
+# listen list is still the package default. The hotplug script
+# 60-sr1010-luci-lan rebinds it if the LAN address later changes.
+# A customised listen list (other port/address) is left untouched.
+lan_ip="$(uci -q get network.lan.ipaddr)"
+lan_ip="${lan_ip%%/*}"
+listen="$(uci -q get uhttpd.main.listen_http)"
+case "$listen" in
+	"0.0.0.0:80"|"0.0.0.0:80 [::]:80"|"[::]:80 0.0.0.0:80")
+		if [ -n "$lan_ip" ]; then
+			uci -q delete uhttpd.main.listen_http
+			uci -q add_list uhttpd.main.listen_http="$lan_ip:80"
+			uci -q commit uhttpd
+		fi
+		;;
+esac
+
+# Firewall: WAN input must be REJECT so SSH/LuCI are not reachable from
+# the WAN side even if a service binds all interfaces.
+for zone in $(uci -q show firewall | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='wan'$/\1/p"); do
+	uci -q set "firewall.$zone.input=REJECT"
+done
+uci -q commit firewall
+
+uci -q set system.@system[0].sr1010_security_v1='1'
+uci -q commit system
+exit 0
