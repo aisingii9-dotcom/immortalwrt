@@ -13,12 +13,12 @@ when that one is present.
 
 Signed-off-by: SR1010 batch1 <sr1010@localhost>
 ---
- src/libbpf.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+ src/libbpf.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
 --- a/src/libbpf.c
 +++ b/src/libbpf.c
-@@ -11,6 +11,14 @@
+@@ -11,6 +11,15 @@
  #ifndef _GNU_SOURCE
  #define _GNU_SOURCE
  #endif

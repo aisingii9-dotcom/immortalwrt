@@ -13,12 +13,12 @@ the compiler's __int128 extension, which aarch64 GCC supports.
 
 Signed-off-by: SR1010 batch1 <sr1010@localhost>
 ---
- arch/arm64/include/uapi/asm/ptrace.h | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ arch/arm64/include/uapi/asm/ptrace.h | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 --- a/arch/arm64/include/uapi/asm/ptrace.h
 +++ b/arch/arm64/include/uapi/asm/ptrace.h
-@@ -24,6 +24,16 @@
+@@ -24,6 +24,19 @@
  
  #include <linux/types.h>
  
