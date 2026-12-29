@@ -1,0 +1,103 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# CPU-path tuning for the dual-core Cortex-A53 SR1010. Hardware flow
+# offloading already takes forwarded/NAT traffic off the CPU; what is
+# left on the CPU is locally terminated traffic (dae and other proxies,
+# LuCI, SMB, WireGuard). This script spreads that work over both cores:
+#
+#  - CPUFreq governor schedutil (kernel default here is userspace,
+#    which can leave the cores at a fixed low frequency).
+#  - NIC IRQ affinity: only IRQs that are still unpinned (affinity
+#    covering both CPUs) are split alternately between CPU0 and CPU1.
+#    The NIC driver already pins its two RX queues one per CPU; those
+#    are detected and left untouched.
+#  - RPS: receive protocol processing may run on either core
+#    (rps_cpus=3), with per-queue flow counts for cache locality.
+#  - XPS: transmit queues are pinned alternately to CPU0/CPU1 so TX
+#    completion work does not pile onto one core.
+#
+# Everything is gated by /etc/config/sr1010-tuning and re-applied by
+# the net hotplug script when interfaces appear after boot.
+
+START=98
+USE_PROCD=0
+
+extra_command "apply" "Apply governor, IRQ affinity and RPS/XPS tuning"
+
+cfg_get() {
+	uci -q get "sr1010-tuning.main.$1"
+}
+
+apply_governor() {
+	local gov policy
+	gov="$(cfg_get governor)"
+	[ -n "$gov" ] || gov=schedutil
+	for policy in /sys/devices/system/cpu/cpufreq/policy[0-9]*; do
+		[ -d "$policy" ] || continue
+		if grep -qw "$gov" "$policy/scaling_available_governors" 2>/dev/null; then
+			echo "$gov" > "$policy/scaling_governor" 2>/dev/null
+		fi
+	done
+}
+
+apply_irq() {
+	[ "$(cfg_get irq_balance)" = 0 ] && return 0
+	local n=0 irq list cpu
+	# NIC-related IRQs only; leave timers, storage, USB etc. alone.
+	for irq in $(grep -iE 'eth|npu|rtl8372|zx279133|lan[0-9]|wan' /proc/interrupts 2>/dev/null \
+		| sed -n 's/^ *\([0-9]*\):.*/\1/p'); do
+		list="$(cat "/proc/irq/$irq/smp_affinity_list" 2>/dev/null)"
+		case "$list" in
+			0-1|0,1)
+				cpu=$((n % 2))
+				echo "$cpu" > "/proc/irq/$irq/smp_affinity_list" 2>/dev/null
+				n=$((n + 1))
+				;;
+			*)
+				# Already pinned to a single CPU by the driver.
+				;;
+		esac
+	done
+}
+
+apply_rps_xps() {
+	[ "$(cfg_get rps)" = 0 ] && return 0
+	local dev queue idx mask
+	for dev in /sys/class/net/*; do
+		[ -d "$dev/queues" ] || continue
+		case "${dev##*/}" in
+			lo) continue ;;
+		esac
+		idx=0
+		for queue in "$dev"/queues/rx-*; do
+			[ -d "$queue" ] || continue
+			# Either core may run receive protocol processing.
+			echo 3 > "$queue/rps_cpus" 2>/dev/null
+			echo 4096 > "$queue/rps_flow_cnt" 2>/dev/null
+			idx=$((idx + 1))
+		done
+		idx=0
+		for queue in "$dev"/queues/tx-*; do
+			[ -d "$queue" ] || continue
+			if [ $((idx % 2)) -eq 0 ]; then mask=1; else mask=2; fi
+			echo "$mask" > "$queue/xps_cpus" 2>/dev/null
+			idx=$((idx + 1))
+		done
+	done
+}
+
+apply() {
+	[ "$(cfg_get enabled)" = 0 ] && return 0
+	apply_governor
+	apply_irq
+	apply_rps_xps
+}
+
+start() {
+	apply
+}
+
+restart() {
+	apply
+}
